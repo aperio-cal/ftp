@@ -1,5 +1,5 @@
 [package]
-name = "sync-adapter-ftp-cdylib"
+name = "adapter-ftp-cdylib"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 plugin-sdk.workspace = true
-sync-adapter-ftp-plugin = { path = "../sync-adapter-ftp-plugin" }
+adapter-ftp-plugin = { path = "../adapter-ftp-plugin" }
 
 [lints]
 workspace = true
