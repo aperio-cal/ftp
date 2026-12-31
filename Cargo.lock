@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "adapter-checks"
 version = "0.3.0"
-source = "git+https://github.com/Timtam/aperio?branch=main#02f82526587ceb9c248080f6d4f1352ea6186d56"
+source = "git+https://github.com/aperio-cal/aperio?branch=main#06df649cdd3e06ff6f653f65ff3895fd5af42f57"
 dependencies = [
  "cal-core",
  "marker-text",
@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "adapter-ftp"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "adapter-ftp-plugin"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "adapter-checks",
  "adapter-ftp",
@@ -194,7 +194,7 @@ checksum = "1e748733b7cbc798e1434b6ac524f0c1ff2ab456fe201501e6497c8417a4fc33"
 [[package]]
 name = "cal-core"
 version = "0.3.0"
-source = "git+https://github.com/Timtam/aperio?branch=main#02f82526587ceb9c248080f6d4f1352ea6186d56"
+source = "git+https://github.com/aperio-cal/aperio?branch=main#06df649cdd3e06ff6f653f65ff3895fd5af42f57"
 dependencies = [
  "async-trait",
  "base64",
@@ -721,7 +721,7 @@ checksum = "5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897"
 [[package]]
 name = "marker-text"
 version = "0.3.0"
-source = "git+https://github.com/Timtam/aperio?branch=main#02f82526587ceb9c248080f6d4f1352ea6186d56"
+source = "git+https://github.com/aperio-cal/aperio?branch=main#06df649cdd3e06ff6f653f65ff3895fd5af42f57"
 dependencies = [
  "cal-core",
  "proc-macro2",
@@ -808,7 +808,7 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 [[package]]
 name = "plugin-core"
 version = "0.3.0"
-source = "git+https://github.com/Timtam/aperio?branch=main#02f82526587ceb9c248080f6d4f1352ea6186d56"
+source = "git+https://github.com/aperio-cal/aperio?branch=main#06df649cdd3e06ff6f653f65ff3895fd5af42f57"
 dependencies = [
  "async-trait",
  "base64",
@@ -830,7 +830,7 @@ dependencies = [
 [[package]]
 name = "plugin-sdk"
 version = "0.3.0"
-source = "git+https://github.com/Timtam/aperio?branch=main#02f82526587ceb9c248080f6d4f1352ea6186d56"
+source = "git+https://github.com/aperio-cal/aperio?branch=main#06df649cdd3e06ff6f653f65ff3895fd5af42f57"
 dependencies = [
  "base64",
  "cal-core",
@@ -1155,7 +1155,7 @@ dependencies = [
 [[package]]
 name = "sync-core"
 version = "0.3.0"
-source = "git+https://github.com/Timtam/aperio?branch=main#02f82526587ceb9c248080f6d4f1352ea6186d56"
+source = "git+https://github.com/aperio-cal/aperio?branch=main#06df649cdd3e06ff6f653f65ff3895fd5af42f57"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -1360,7 +1360,7 @@ dependencies = [
 [[package]]
 name = "vc-core"
 version = "0.3.0"
-source = "git+https://github.com/Timtam/aperio?branch=main#02f82526587ceb9c248080f6d4f1352ea6186d56"
+source = "git+https://github.com/aperio-cal/aperio?branch=main#06df649cdd3e06ff6f653f65ff3895fd5af42f57"
 dependencies = [
  "async-trait",
  "cal-core",
