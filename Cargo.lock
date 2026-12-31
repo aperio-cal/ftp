@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "adapter-ftp"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "async-trait",
  "chrono",
@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "adapter-ftp-plugin"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "adapter-checks",
  "adapter-ftp",
