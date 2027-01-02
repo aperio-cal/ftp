@@ -569,30 +569,13 @@ impl SyncAdapter for FtpsSyncAdapter {
             let mut out = Vec::with_capacity(wanted.len());
             for parsed in wanted {
                 let path = format!("{}/{}", log_dir, parsed.to_filename());
-                match stream.retr_as_buffer(&path) {
-                    Ok(buf) => out.push(LogFile {
-                        name: parsed,
-                        bytes: buf.into_inner(),
-                    }),
-                    Err(err) => {
-                        match retr_error_disposition(&err, || stream.size(&path)) {
-                            RetrDisposition::SkipMissing => {
-                                // Compactor raced us between the
-                                // listing and the RETR — absence
-                                // confirmed by the SIZE probe. Warn
-                                // (not debug) so a recurring skip is
-                                // diagnosable in the field.
-                                warn!(
-                                    path = %path,
-                                    "log file listed but confirmed gone; skipping",
-                                );
-                            }
-                            RetrDisposition::FailBatch => {
-                                return Err(SyncError::network(format!("RETR {path}: {err}")));
-                            }
-                        }
-                    }
-                }
+                let read = match stream.retr_as_buffer(&path) {
+                    Ok(buf) => Ok(Some(buf.into_inner())),
+                    Err(err) => Err(retr_refused(&path, &err, || stream.size(&path))),
+                };
+                // None where the compactor raced us between the listing
+                // and the RETR.
+                out.extend(LogFile::gathered(parsed, read)?);
             }
             Ok(out)
         })
@@ -930,23 +913,7 @@ fn mlsd_feat_verdict(feat: &FtpResult<Features>) -> Option<bool> {
 // Pure helpers
 // ─────────────────────────────────────────────────────────────────
 
-/// How a failed per-file `RETR` in `fetch_new_logs` is handled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RetrDisposition {
-    /// 550 with absence CONFIRMED by a follow-up `SIZE` probe:
-    /// the compactor deleted the file between the listing and
-    /// the RETR. Skip; next round's listing no longer carries it.
-    SkipMissing,
-    /// Anything else fails the WHOLE fetch. The orchestrator
-    /// advances the cursor to the newest RETURNED log, so a
-    /// silently-skipped file would fall below the cursor and its
-    /// events would be lost permanently once its peer rotates.
-    /// Failing keeps the cursor untouched — the caller serves
-    /// stale data and retries next round (the WebDAV contract).
-    FailBatch,
-}
-
-/// Classify a per-file `RETR` failure — see [`RetrDisposition`].
+/// What a failed `RETR` of a listed file says of it.
 ///
 /// RFC 959's 550 is a catch-all ("requested action not taken;
 /// file unavailable") that real servers use for permission
@@ -955,24 +922,30 @@ enum RetrDisposition {
 /// — so a bare 550 must never be trusted as absence. `size_probe`
 /// runs a same-session `SIZE` on the identical path, only in
 /// this rare error branch: a probe that itself reports not-found
-/// confirms the file is gone (the compactor race); a probe that
-/// succeeds (file still listed and present) or fails any other
-/// way (absence unknowable, incl. 502 SIZE-unsupported) fails
-/// the batch. The bias is deliberate: misclassifying a genuine
-/// race as FailBatch costs one round and self-heals (the next
-/// listing no longer carries the file), while misclassifying a
-/// withheld file as missing loses its events permanently. This
-/// mirrors SFTP (NoSuchFile-only) and WebDAV (404-only).
-fn retr_error_disposition(
+/// confirms the file is gone (the compactor race). Any other
+/// answer to it leaves the file where it is, kept from us.
+fn retr_refused(
+    path: &str,
     err: &FtpError,
     size_probe: impl FnOnce() -> FtpResult<usize>,
-) -> RetrDisposition {
-    if !is_not_found(err) {
-        return RetrDisposition::FailBatch;
-    }
-    match size_probe() {
-        Err(probe_err) if is_not_found(&probe_err) => RetrDisposition::SkipMissing,
-        _ => RetrDisposition::FailBatch,
+) -> SyncError {
+    let words = format!("RETR {path}: {err}");
+    let FtpError::UnexpectedResponse(response) = err else {
+        return SyncError::network(words);
+    };
+    match response.status {
+        Status::FileUnavailable => match size_probe() {
+            Err(gone) if is_not_found(&gone) => SyncError::not_found(words),
+            Ok(_) | Err(FtpError::UnexpectedResponse(_)) => SyncError::forbidden(words),
+            Err(_) => SyncError::network(words),
+        },
+        // The server had trouble with this file.
+        Status::RequestFileActionIgnored
+        | Status::ActionAborted
+        | Status::RequestedActionNotTaken
+        | Status::BadFilename => SyncError::io(words),
+        Status::NotLoggedIn => SyncError::auth(words),
+        _ => SyncError::network(words),
     }
 }
 
@@ -1471,52 +1444,35 @@ mod tests {
     // ── Error dispositions ───────────────────────────────────────
 
     #[test]
-    fn retr_550_skips_only_when_the_size_probe_confirms_absence() {
-        // Probe-confirmed compactor race: listed, deleted before
-        // the RETR, and SIZE agrees the file is gone.
+    fn a_550_is_absence_only_where_the_size_probe_confirms_it() {
+        let told = |probe: FtpResult<usize>| {
+            retr_refused("a", &response_err(Status::FileUnavailable), || probe).code()
+        };
         assert_eq!(
-            retr_error_disposition(&response_err(Status::FileUnavailable), || Err(
-                response_err(Status::FileUnavailable)
-            )),
-            RetrDisposition::SkipMissing,
+            told(Err(response_err(Status::FileUnavailable))),
+            "not_found"
         );
-        // SIZE succeeds → the file still exists, so the 550 was a
-        // permission/lock refusal (RFC 959's 550 is a catch-all).
-        // Skipping would advance the cursor past live events.
-        assert_eq!(
-            retr_error_disposition(&response_err(Status::FileUnavailable), || Ok(8192)),
-            RetrDisposition::FailBatch,
-        );
-        // SIZE fails any other way → absence unknowable → fail.
-        assert_eq!(
-            retr_error_disposition(&response_err(Status::FileUnavailable), || Err(
-                response_err(Status::NotImplemented)
-            )),
-            RetrDisposition::FailBatch,
-        );
-        assert_eq!(
-            retr_error_disposition(&response_err(Status::FileUnavailable), || Err(
-                FtpError::ConnectionError(std::io::Error::other("connection reset"))
-            )),
-            RetrDisposition::FailBatch,
-        );
+        // It is there, or nobody can tell: kept from us.
+        assert_eq!(told(Ok(8192)), "forbidden");
+        assert_eq!(told(Err(response_err(Status::NotImplemented))), "forbidden");
+        let reset = FtpError::ConnectionError(std::io::Error::other("connection reset"));
+        assert_eq!(told(Err(reset)), "network");
     }
 
     #[test]
-    fn retr_non_550_fails_the_batch_without_probing() {
-        // Any non-550 refusal fails the whole fetch so the cursor
-        // never advances past a withheld file — and the SIZE
-        // probe must not even run.
+    fn any_other_refusal_is_told_without_a_probe() {
         let no_probe = || -> FtpResult<usize> { panic!("probe must not run for non-550") };
-        assert_eq!(
-            retr_error_disposition(&response_err(Status::NotLoggedIn), no_probe),
-            RetrDisposition::FailBatch,
-        );
-        let io_err = FtpError::ConnectionError(std::io::Error::other("connection reset"));
-        assert_eq!(
-            retr_error_disposition(&io_err, no_probe),
-            RetrDisposition::FailBatch
-        );
+        for (status, code) in [
+            (Status::ActionAborted, "io"),
+            (Status::NotLoggedIn, "auth"),
+            (Status::TransferAborted, "network"),
+            (Status::NotAvailable, "network"),
+        ] {
+            let told = retr_refused("a", &response_err(status), no_probe);
+            assert_eq!(told.code(), code, "{status:?}");
+        }
+        let reset = FtpError::ConnectionError(std::io::Error::other("connection reset"));
+        assert_eq!(retr_refused("a", &reset, no_probe).code(), "network");
     }
 
     #[test]
